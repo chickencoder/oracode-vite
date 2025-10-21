@@ -6,24 +6,18 @@ interface Vector2D {
   y: number;
 }
 
-interface Ship {
-  pos: Vector2D;
-  vel: Vector2D;
-  angle: number;
-  thrust: boolean;
+interface Paddle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  speed: number;
 }
 
-interface Asteroid {
+interface Ball {
   pos: Vector2D;
   vel: Vector2D;
-  size: number;
-  points: Vector2D[];
-}
-
-interface Bullet {
-  pos: Vector2D;
-  vel: Vector2D;
-  life: number;
+  radius: number;
 }
 
 function App() {
@@ -36,81 +30,64 @@ function App() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    canvas.width = 600;
-    canvas.height = 400;
+    canvas.width = 800;
+    canvas.height = 600;
 
     // Game state
     const keys: { [key: string]: boolean } = {};
-    let score = 0;
+    let playerScore = 0;
+    let aiScore = 0;
+    let gameStarted = false;
     let gameOver = false;
+    const winningScore = 7;
 
-    const ship: Ship = {
+    // Paddles
+    const paddleWidth = 15;
+    const paddleHeight = 100;
+    const paddleSpeed = 6;
+
+    const player: Paddle = {
+      x: 30,
+      y: canvas.height / 2 - paddleHeight / 2,
+      width: paddleWidth,
+      height: paddleHeight,
+      speed: paddleSpeed,
+    };
+
+    const ai: Paddle = {
+      x: canvas.width - 30 - paddleWidth,
+      y: canvas.height / 2 - paddleHeight / 2,
+      width: paddleWidth,
+      height: paddleHeight,
+      speed: 4,
+    };
+
+    // Ball
+    const ball: Ball = {
       pos: { x: canvas.width / 2, y: canvas.height / 2 },
       vel: { x: 0, y: 0 },
-      angle: -Math.PI / 2,
-      thrust: false,
+      radius: 8,
     };
 
-    const asteroids: Asteroid[] = [];
-    const bullets: Bullet[] = [];
-
-    // Create random asteroid
-    const createAsteroid = (x?: number, y?: number, size: number = 3) => {
-      const pos =
-        x !== undefined && y !== undefined
-          ? { x, y }
-          : {
-              x: Math.random() < 0.5 ? 0 : canvas.width,
-              y: Math.random() * canvas.height,
-            };
-
-      const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 2 + 1;
-
-      // Generate random asteroid shape
-      const points: Vector2D[] = [];
-      const vertices = 8 + Math.floor(Math.random() * 4);
-      const radius = size * 15;
-      for (let i = 0; i < vertices; i++) {
-        const angle = (i / vertices) * Math.PI * 2;
-        const r = radius * (0.7 + Math.random() * 0.6);
-        points.push({
-          x: Math.cos(angle) * r,
-          y: Math.sin(angle) * r,
-        });
-      }
-
-      asteroids.push({
-        pos,
-        vel: {
-          x: Math.cos(angle) * speed,
-          y: Math.sin(angle) * speed,
-        },
-        size,
-        points,
-      });
+    const resetBall = (toRight: boolean = true) => {
+      ball.pos.x = canvas.width / 2;
+      ball.pos.y = canvas.height / 2;
+      const angle = (Math.random() - 0.5) * Math.PI / 3; // Random angle within ±30 degrees
+      const speed = 7;
+      ball.vel.x = Math.cos(angle) * speed * (toRight ? 1 : -1);
+      ball.vel.y = Math.sin(angle) * speed;
     };
-
-    // Initialize asteroids
-    for (let i = 0; i < 5; i++) {
-      createAsteroid();
-    }
 
     // Input handlers
     const handleKeyDown = (e: KeyboardEvent) => {
       keys[e.key] = true;
-      if (e.key === " ") {
+
+      if (!gameStarted && e.key === " ") {
         e.preventDefault();
-        // Fire bullet
-        bullets.push({
-          pos: { ...ship.pos },
-          vel: {
-            x: Math.cos(ship.angle) * 10,
-            y: Math.sin(ship.angle) * 10,
-          },
-          life: 60,
-        });
+        gameStarted = true;
+        resetBall(Math.random() > 0.5);
       }
+
       if (gameOver && e.key === "Enter") {
         location.reload();
       }
@@ -123,6 +100,16 @@ function App() {
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
 
+    // Collision detection
+    const checkPaddleCollision = (paddle: Paddle): boolean => {
+      return (
+        ball.pos.x - ball.radius < paddle.x + paddle.width &&
+        ball.pos.x + ball.radius > paddle.x &&
+        ball.pos.y - ball.radius < paddle.y + paddle.height &&
+        ball.pos.y + ball.radius > paddle.y
+      );
+    };
+
     // Game loop
     const gameLoop = () => {
       if (!ctx || !canvas) return;
@@ -131,179 +118,139 @@ function App() {
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      if (gameOver) {
+      // Draw center line
+      ctx.strokeStyle = "#333";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 10]);
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0);
+      ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (!gameStarted) {
+        ctx.fillStyle = "#fff";
+        ctx.font = "32px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("PONG", canvas.width / 2, canvas.height / 2 - 60);
+        ctx.font = "20px monospace";
+        ctx.fillText("Press SPACE to start", canvas.width / 2, canvas.height / 2);
+        ctx.font = "16px monospace";
+        ctx.fillText("Use W/S or Arrow keys to move", canvas.width / 2, canvas.height / 2 + 40);
+        ctx.fillText(`First to ${winningScore} wins!`, canvas.width / 2, canvas.height / 2 + 70);
+      } else if (gameOver) {
         ctx.fillStyle = "#fff";
         ctx.font = "48px monospace";
         ctx.textAlign = "center";
-        ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2);
+        const winner = playerScore >= winningScore ? "PLAYER WINS!" : "AI WINS!";
+        ctx.fillText(winner, canvas.width / 2, canvas.height / 2 - 40);
         ctx.font = "24px monospace";
         ctx.fillText(
-          `Score: ${score}`,
+          `Final Score: ${playerScore} - ${aiScore}`,
           canvas.width / 2,
-          canvas.height / 2 + 40
+          canvas.height / 2 + 20
         );
         ctx.fillText(
           "Press ENTER to restart",
           canvas.width / 2,
-          canvas.height / 2 + 80
+          canvas.height / 2 + 60
         );
-        return;
-      }
-
-      // Update ship
-      if (keys["ArrowLeft"]) ship.angle -= 0.1;
-      if (keys["ArrowRight"]) ship.angle += 0.1;
-
-      ship.thrust = keys["ArrowUp"] || false;
-
-      if (ship.thrust) {
-        ship.vel.x += Math.cos(ship.angle) * 0.15;
-        ship.vel.y += Math.sin(ship.angle) * 0.15;
-      }
-
-      // Apply friction
-      ship.vel.x *= 0.99;
-      ship.vel.y *= 0.99;
-
-      // Update position
-      ship.pos.x += ship.vel.x;
-      ship.pos.y += ship.vel.y;
-
-      // Wrap around screen
-      if (ship.pos.x < 0) ship.pos.x = canvas.width;
-      if (ship.pos.x > canvas.width) ship.pos.x = 0;
-      if (ship.pos.y < 0) ship.pos.y = canvas.height;
-      if (ship.pos.y > canvas.height) ship.pos.y = 0;
-
-      // Draw ship
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(
-        ship.pos.x + Math.cos(ship.angle) * 15,
-        ship.pos.y + Math.sin(ship.angle) * 15
-      );
-      ctx.lineTo(
-        ship.pos.x + Math.cos(ship.angle + 2.5) * 10,
-        ship.pos.y + Math.sin(ship.angle + 2.5) * 10
-      );
-      ctx.lineTo(
-        ship.pos.x + Math.cos(ship.angle + Math.PI) * 8,
-        ship.pos.y + Math.sin(ship.angle + Math.PI) * 8
-      );
-      ctx.lineTo(
-        ship.pos.x + Math.cos(ship.angle - 2.5) * 10,
-        ship.pos.y + Math.sin(ship.angle - 2.5) * 10
-      );
-      ctx.closePath();
-      ctx.stroke();
-
-      // Draw thrust
-      if (ship.thrust) {
-        ctx.beginPath();
-        ctx.moveTo(
-          ship.pos.x + Math.cos(ship.angle + Math.PI) * 8,
-          ship.pos.y + Math.sin(ship.angle + Math.PI) * 8
-        );
-        ctx.lineTo(
-          ship.pos.x + Math.cos(ship.angle + Math.PI) * 15,
-          ship.pos.y + Math.sin(ship.angle + Math.PI) * 15
-        );
-        ctx.stroke();
-      }
-
-      // Update and draw asteroids
-      for (let i = asteroids.length - 1; i >= 0; i--) {
-        const ast = asteroids[i];
-        ast.pos.x += ast.vel.x;
-        ast.pos.y += ast.vel.y;
-
-        // Wrap around
-        if (ast.pos.x < -50) ast.pos.x = canvas.width + 50;
-        if (ast.pos.x > canvas.width + 50) ast.pos.x = -50;
-        if (ast.pos.y < -50) ast.pos.y = canvas.height + 50;
-        if (ast.pos.y > canvas.height + 50) ast.pos.y = -50;
-
-        // Draw asteroid
-        ctx.strokeStyle = "#fff";
-        ctx.beginPath();
-        ctx.moveTo(ast.pos.x + ast.points[0].x, ast.pos.y + ast.points[0].y);
-        for (let j = 1; j < ast.points.length; j++) {
-          ctx.lineTo(ast.pos.x + ast.points[j].x, ast.pos.y + ast.points[j].y);
+      } else {
+        // Update player paddle
+        if (keys["ArrowUp"] || keys["w"] || keys["W"]) {
+          player.y = Math.max(0, player.y - player.speed);
         }
-        ctx.closePath();
-        ctx.stroke();
-
-        // Check collision with ship
-        const dx = ship.pos.x - ast.pos.x;
-        const dy = ship.pos.y - ast.pos.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < ast.size * 15) {
-          gameOver = true;
-        }
-      }
-
-      // Update and draw bullets
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const bullet = bullets[i];
-        bullet.pos.x += bullet.vel.x;
-        bullet.pos.y += bullet.vel.y;
-        bullet.life--;
-
-        // Wrap around
-        if (bullet.pos.x < 0) bullet.pos.x = canvas.width;
-        if (bullet.pos.x > canvas.width) bullet.pos.x = 0;
-        if (bullet.pos.y < 0) bullet.pos.y = canvas.height;
-        if (bullet.pos.y > canvas.height) bullet.pos.y = 0;
-
-        if (bullet.life <= 0) {
-          bullets.splice(i, 1);
-          continue;
+        if (keys["ArrowDown"] || keys["s"] || keys["S"]) {
+          player.y = Math.min(canvas.height - player.height, player.y + player.speed);
         }
 
-        // Check collision with asteroids
-        for (let j = asteroids.length - 1; j >= 0; j--) {
-          const ast = asteroids[j];
-          const dx = bullet.pos.x - ast.pos.x;
-          const dy = bullet.pos.y - ast.pos.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+        // Update AI paddle (simple AI follows ball)
+        const aiCenter = ai.y + ai.height / 2;
+        const ballCenter = ball.pos.y;
+        const aiReactionDelay = 20; // Makes AI less perfect
 
-          if (dist < ast.size * 15) {
-            // Hit!
-            score += ast.size * 10;
-            bullets.splice(i, 1);
-
-            // Split asteroid
-            if (ast.size > 1) {
-              for (let k = 0; k < 2; k++) {
-                createAsteroid(ast.pos.x, ast.pos.y, ast.size - 1);
-              }
-            }
-
-            asteroids.splice(j, 1);
-
-            // Spawn new asteroid if all destroyed
-            if (asteroids.length === 0) {
-              for (let k = 0; k < 5; k++) {
-                createAsteroid();
-              }
-            }
-            break;
+        if (Math.abs(ballCenter - aiCenter) > aiReactionDelay) {
+          if (ballCenter > aiCenter) {
+            ai.y = Math.min(canvas.height - ai.height, ai.y + ai.speed);
+          } else {
+            ai.y = Math.max(0, ai.y - ai.speed);
           }
         }
 
-        // Draw bullet
+        // Update ball
+        ball.pos.x += ball.vel.x;
+        ball.pos.y += ball.vel.y;
+
+        // Ball collision with top/bottom
+        if (ball.pos.y - ball.radius < 0 || ball.pos.y + ball.radius > canvas.height) {
+          ball.vel.y *= -1;
+          ball.pos.y = ball.pos.y - ball.radius < 0 ? ball.radius : canvas.height - ball.radius;
+        }
+
+        // Ball collision with paddles
+        if (checkPaddleCollision(player)) {
+          ball.vel.x = Math.abs(ball.vel.x);
+          ball.pos.x = player.x + player.width + ball.radius;
+          // Add some variation based on where the ball hits the paddle
+          const hitPos = (ball.pos.y - (player.y + player.height / 2)) / (player.height / 2);
+          ball.vel.y += hitPos * 3;
+          // Slightly increase speed
+          ball.vel.x *= 1.05;
+          ball.vel.y *= 1.05;
+        }
+
+        if (checkPaddleCollision(ai)) {
+          ball.vel.x = -Math.abs(ball.vel.x);
+          ball.pos.x = ai.x - ball.radius;
+          // Add some variation based on where the ball hits the paddle
+          const hitPos = (ball.pos.y - (ai.y + ai.height / 2)) / (ai.height / 2);
+          ball.vel.y += hitPos * 3;
+          // Slightly increase speed
+          ball.vel.x *= 1.05;
+          ball.vel.y *= 1.05;
+        }
+
+        // Score points
+        if (ball.pos.x - ball.radius < 0) {
+          aiScore++;
+          if (aiScore >= winningScore) {
+            gameOver = true;
+          } else {
+            setTimeout(() => resetBall(true), 500);
+            ball.vel.x = 0;
+            ball.vel.y = 0;
+          }
+        } else if (ball.pos.x + ball.radius > canvas.width) {
+          playerScore++;
+          if (playerScore >= winningScore) {
+            gameOver = true;
+          } else {
+            setTimeout(() => resetBall(false), 500);
+            ball.vel.x = 0;
+            ball.vel.y = 0;
+          }
+        }
+      }
+
+      // Draw paddles
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+      ctx.fillRect(ai.x, ai.y, ai.width, ai.height);
+
+      // Draw ball
+      if (gameStarted && !gameOver) {
         ctx.fillStyle = "#fff";
         ctx.beginPath();
-        ctx.arc(bullet.pos.x, bullet.pos.y, 2, 0, Math.PI * 2);
+        ctx.arc(ball.pos.x, ball.pos.y, ball.radius, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Draw score
+      // Draw scores
       ctx.fillStyle = "#fff";
-      ctx.font = "24px monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(`Score: ${score}`, 20, 40);
+      ctx.font = "48px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(playerScore.toString(), canvas.width / 4, 70);
+      ctx.fillText(aiScore.toString(), (canvas.width * 3) / 4, 70);
 
       requestAnimationFrame(gameLoop);
     };
